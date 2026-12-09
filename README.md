@@ -1,6 +1,24 @@
-# Daimler AB checker
+<p align="center">
+  <img src="assets/logo.png" alt="Daimler AB checker" width="128" />
+</p>
 
-Internal local checker that compares a Daimler Truck Bestellunterlagen PDF with an Auftragsbestätigung (AB) PDF.
+<h1 align="center">Daimler AB checker</h1>
+
+<p align="center">Internal local checker that compares a Daimler Truck Bestellunterlagen PDF with an Auftragsbestätigung (AB) PDF.</p>
+
+<p align="center">
+  <a href="#readme-en"><img alt="English" src="https://img.shields.io/badge/English-EN-0F766E?style=for-the-badge" /></a>
+  <a href="#readme-de"><img alt="Deutsch" src="https://img.shields.io/badge/Deutsch-DE-0F766E?style=for-the-badge" /></a>
+  <a href="#readme-zh"><img alt="中文" src="https://img.shields.io/badge/%E4%B8%AD%E6%96%87-ZH-0F766E?style=for-the-badge" /></a>
+</p>
+
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white" />
+  <img alt="version" src="https://img.shields.io/badge/version-n%2Fa-0F172A?style=flat-square" />
+  <img alt="status" src="https://img.shields.io/badge/status-internal-B45309?style=flat-square" />
+</p>
+
+<a id="readme-en"></a>
 
 ## English
 
@@ -67,6 +85,8 @@ python cleanup_outputs.py --yes
 - `cleanup_outputs.py --yes` deletes every non-kept file in the top level of the chosen directory. The docstring example path `C:\abman` is only an example; pass the directory you intend to clean.
 - This repository has no `LICENSE` file.
 
+<a id="readme-de"></a>
+
 ## Deutsch
 
 ### Überblick
@@ -131,6 +151,8 @@ python cleanup_outputs.py --yes
 - Gleicher Text ist nicht dasselbe wie gleiche kaufmännische Bedeutung. Zahlungsbedingungen, Werkadresse und Lieferformulierung haben über den Zeichenvergleich der Schlüsselfelder hinaus keine eigene semantische Prüfung.
 - `cleanup_outputs.py --yes` löscht jede nicht behaltene Datei in der obersten Ebene des angegebenen Verzeichnisses. Der Beispielpfad `C:\abman` im Docstring ist nur ein Beispiel.
 - Eine `LICENSE`-Datei ist nicht vorhanden.
+
+<a id="readme-zh"></a>
 
 ## 中文
 

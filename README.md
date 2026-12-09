@@ -1,532 +1,198 @@
-# Daimler AB 自动检查工具 / Werkzeug zur automatisierten Prüfung von Daimler-Auftragsbestätigungen
+# Daimler AB checker
 
-本项目用于在本地比较 Daimler 的 **Bestellunterlagen（订购资料）** 与 **Auftragsbestätigung，简称 AB（订单确认书）**，辅助采购人员检查订单编号、车辆配置、价格、技术参数、交期、付款条件以及送货信息。
+Internal local checker that compares a Daimler Truck Bestellunterlagen PDF with an Auftragsbestätigung (AB) PDF.
 
-Dieses Projekt dient dem lokalen Vergleich von Daimler-**Bestellunterlagen** mit der **Auftragsbestätigung (AB)**. Es unterstützt den Einkauf bei der Prüfung von Bestellnummern, Fahrzeugkonfigurationen, Preisen, technischen Daten, Lieferterminen, Zahlungsbedingungen und Lieferangaben.
+## English
 
-> **重要：公司隐私与数据保护 / Wichtig: Vertraulichkeit und Datenschutz im Unternehmen**
->
-> 订单、报价、车辆配置、采购价格、客户编号、供应商信息、联系人和送货地址可能属于公司机密或个人信息。请仅在公司授权的设备和目录中运行本工具。不要将真实 PDF、Excel、检查报告、终端截图或处理结果提交到 GitHub，也不要上传至公共云盘、在线 OCR、在线 PDF 转换网站或未经公司批准的 AI 服务。
->
-> Bestellungen, Angebote, Fahrzeugkonfigurationen, Einkaufspreise, Kundennummern, Lieferanteninformationen, Kontaktdaten und Lieferadressen können vertrauliche Unternehmensinformationen oder personenbezogene Daten enthalten. Verwenden Sie dieses Werkzeug ausschließlich auf vom Unternehmen freigegebenen Geräten und in freigegebenen Verzeichnissen. Laden Sie keine echten PDF- oder Excel-Dateien, Prüfberichte, Terminal-Screenshots oder Verarbeitungsergebnisse auf GitHub, öffentliche Cloud-Speicher, Online-OCR-Dienste, Online-PDF-Konverter oder nicht vom Unternehmen freigegebene KI-Dienste hoch.
+### Overview
 
-## 功能概览 / Funktionsübersicht
+This repository contains internal scripts that read two local PDFs — Daimler order documents (`Bestellunterlagen`) and the supplier order confirmation (`Auftragsbestätigung`, AB) — and write a code-by-code review. The scripts do not call SAP. A result without missing codes is not an approval of price, contract, delivery, or vehicle specification.
 
-根据项目中实际使用的脚本，工具可用于以下辅助检查：
+There is no `requirements.txt` and no `LICENSE` file. The `.txt` files are prompt notes, some with embedded source. They are not entry points.
 
-Abhängig von den tatsächlich im Projekt verwendeten Skripten kann das Werkzeug folgende unterstützende Prüfungen durchführen:
+### What it does
 
-- 读取 Daimler Bestellunterlagen 和 AB 文件。 / Einlesen von Daimler-Bestellunterlagen und AB-Dateien.
-- 提取订单号、报价号或客户订单号。 / Extraktion von Bestellnummern, Angebotsnummern oder Kundenbestellnummern.
-- 比较车辆配置 Code。 / Vergleich der Fahrzeugausstattungscodes.
-- 检查净价和主要技术参数。 / Prüfung von Nettopreisen und wesentlichen technischen Daten.
-- 检查交期、付款条件和送货地址。 / Prüfung von Lieferterminen, Zahlungsbedingungen und Lieferadressen.
-- 标记缺失、额外或无法自动判断的项目。 / Kennzeichnung fehlender, zusätzlicher oder nicht automatisch bewertbarer Positionen.
-- 生成适合人工复核的检查结果或报告。 / Erstellung von Prüfergebnissen oder Berichten für die manuelle Nachprüfung.
+Three checkers share the same command shape. Defaults, if you omit paths, are `BESTELLUNG.pdf` and `AB.pdf`. `-o` / `--output` defaults to `Daimler_AB_Check_Report`.
 
-自动检查不能替代采购人员的最终审核。SAP 价格、付款条款、交期语义、送货地址和 OCR 结果必须人工确认。
+- `daimler_ab_checker_v1.py` reads pages with pdfplumber `extract_text`.
+- `daimler_ab_checker_v2.py` rebuilds lines from word coordinates instead of relying on `extract_text` line breaks.
+- `daimler_ab_checker_v3.py` keeps the coordinate line grouping, starts page-1 code extraction at the vehicle-equipment section, and uses tighter rules for model, wheelbase, power, price, delivery, and order number. J-code / series-code alternatives stay `REVIEW`. The module docstring says OCR tolerance is kept; there is no `--no-ocr` flag.
 
-Die automatische Prüfung ersetzt nicht die abschließende Prüfung durch den Einkauf. SAP-Preise, Zahlungsbedingungen, die Bedeutung von Lieferterminangaben, Lieferadressen und OCR-Ergebnisse müssen manuell bestätigt werden.
+For each Bestellunterlagen code the status is `OK` (present in the AB), `MISSING`, `REVIEW` (similar description, not a silent pass), or `IGNORED` (`Ohne`). Extra AB codes are listed and treated as allowed. Key fields compared as text are project, model, wheelbase, power, net price, and delivery (`OK` only when both sides are present and one normalized value contains the other; otherwise `REVIEW`). The AB order number is `INFO` and is not a pass/fail field.
 
-## 目录建议 / Empfohlene Verzeichnisstruktur
+Outputs next to the `-o` base name:
 
-建议使用以下项目结构： / Empfohlen wird folgende Projektstruktur:
+- `<base>.json`
+- `<base>_Codes.xlsx` with sheets `Code Check` and `Key Fields`
+- `<base>_ZH.html`
+- `<base>_DE.html`
 
-```text
-abdaimler/
-├── README.md
-├── .gitignore
-├── requirements.txt
-├── *.py
-├── private_input/       # 真实输入文件，仅保存在本地 / Echte Eingabedateien, nur lokal
-├── private_output/      # 检查报告，仅保存在本地 / Prüfberichte, nur lokal
-└── test_data/           # 仅完全脱敏或人工构造的数据 / Nur vollständig anonymisierte oder synthetische Testdaten
-```
+Overall Chinese text is `不正确，存在缺失Code` when any code is `MISSING`, else `需人工复核` when a code or key field is `REVIEW`, else `Code检查通过`. The German strings are `Nicht korrekt, Codes fehlen`, `Manuelle Prüfung erforderlich`, and `Code-Prüfung bestanden`. Exit code `2` if any code is `MISSING`, otherwise `0`. If the Excel file is open, writing raises an error asking you to close it or choose another `-o` name.
 
-`private_input/` 和 `private_output/` 应加入 `.gitignore`。即使文件已被忽略，也应定期执行 `git status`，确认没有敏感资料进入暂存区。
+`cleanup_outputs.py` previews top-level files and deletes them only with `--yes`. It keeps Python, Markdown, dependency manifests, and Git metadata. It does not recurse and does not delete directories.
 
-Nehmen Sie `private_input/` und `private_output/` in die `.gitignore` auf. Führen Sie auch bei ignorierten Dateien regelmäßig `git status` aus, um sicherzustellen, dass keine sensiblen Daten in den Staging-Bereich gelangen.
+### Repository layout
 
-## 1. 安装 Python / Python installieren
+- `daimler_ab_checker_v1.py`, `daimler_ab_checker_v2.py`, `daimler_ab_checker_v3.py` — successive checkers. V3 is the latest in this tree.
+- `cleanup_outputs.py` — preview or delete generated files in one folder.
+- `提示词v2.TXT`, `内嵌Python代码_中德文AB对比报告提示词.txt`, `unimogab.txt` — prompt notes, not executed by the checkers.
 
-建议使用 Python 3.10 或更高版本，优先通过公司软件中心或公司批准的软件源安装。
+### Requirements
 
-Empfohlen wird Python 3.10 oder höher. Installieren Sie Python vorzugsweise über das Softwarecenter des Unternehmens oder eine vom Unternehmen freigegebene Softwarequelle.
+- Python 3 with `pdfplumber`, `pandas`, and `openpyxl`. The scripts exit immediately if `pdfplumber` or `pandas` cannot be imported, and they tell you to install with `python -m pip install pdfplumber` or `python -m pip install pandas openpyxl`.
+- No Poppler or OCR command-line switch is implemented in these three files.
+- No pinned requirements file is in the repository.
 
-### Windows
-
-安装后打开 PowerShell，检查版本： / Öffnen Sie nach der Installation PowerShell und prüfen Sie die Versionen:
-
-```powershell
-python --version
-python -m pip --version
-```
-
-如果使用 Python Launcher： / Bei Verwendung des Python Launchers:
-
-```powershell
-py --version
-py -m pip --version
-```
-
-### macOS
+### Quick start
 
 ```bash
-python3 --version
-python3 -m pip --version
-```
-
-### Ubuntu 或 Debian / Ubuntu oder Debian
-
-```bash
-sudo apt update
-sudo apt install python3 python3-pip python3-venv
-python3 --version
-```
-
-如果公司限制管理员权限或外部软件源，请联系 IT，不要绕过公司安全策略。
-
-Falls das Unternehmen Administratorrechte oder externe Softwarequellen einschränkt, wenden Sie sich an die IT. Umgehen Sie keine unternehmensinternen Sicherheitsrichtlinien.
-
-## 2. 下载项目 / Projekt herunterladen
-
-如果公司允许从 GitHub 获取代码，可使用：
-
-Sofern das Unternehmen den Bezug von Code über GitHub erlaubt, können Sie folgende Befehle verwenden:
-
-```bash
-git clone https://github.com/giengenbw/abdaimler.git
-cd abdaimler
-```
-
-也可以从 GitHub 下载 ZIP，解压后在项目目录中打开终端。
-
-Alternativ können Sie das Projekt als ZIP-Datei von GitHub herunterladen, entpacken und ein Terminal im Projektverzeichnis öffnen.
-
-克隆或下载项目时不应包含真实订单文件。真实业务文件必须单独保存在受控目录中。
-
-Das geklonte oder heruntergeladene Projekt darf keine echten Bestelldokumente enthalten. Echte Geschäftsunterlagen müssen separat in einem zugriffsgeschützten Verzeichnis gespeichert werden.
-
-## 3. 创建虚拟环境 / Virtuelle Umgebung erstellen
-
-### Windows PowerShell
-
-```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-```
-
-### Windows 命令提示符 / Windows-Eingabeaufforderung
-
-```bat
-python -m venv .venv
-.venv\Scripts\activate.bat
-python -m pip install --upgrade pip
-```
-
-### macOS 或 Linux / macOS oder Linux
-
-```bash
-python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
+python -m pip install pdfplumber pandas openpyxl
+python daimler_ab_checker_v3.py private_input/BESTELLUNG.pdf private_input/AB.pdf -o private_output/Daimler_AB_Check_Report
 ```
 
-激活成功后，终端提示符通常会显示 `(.venv)`。
-
-Nach erfolgreicher Aktivierung erscheint in der Eingabeaufforderung üblicherweise `(.venv)`.
-
-## 4. 安装 Python 依赖 / Python-Abhängigkeiten installieren
-
-如果项目中已有 `requirements.txt`，执行：
-
-Falls das Projekt bereits eine `requirements.txt` enthält, führen Sie folgenden Befehl aus:
+On Windows PowerShell, activate with `.\.venv\Scripts\Activate.ps1` and use backslashes in paths. With no arguments the script looks for `BESTELLUNG.pdf` and `AB.pdf` in the current directory.
 
 ```bash
-python -m pip install -r requirements.txt
+python cleanup_outputs.py
+python cleanup_outputs.py --yes
 ```
 
-如果脚本主要读取 PDF，通常至少需要：
+### Notes
 
-Wenn das Skript hauptsächlich PDF-Dateien einliest, wird in der Regel mindestens folgendes Paket benötigt:
+- Use only approved company equipment. PDFs and the JSON, Excel, and HTML outputs can contain order numbers, codes, prices, and addresses. Do not commit them or send them to public storage, online OCR, or unapproved services.
+- Code detection is a short alphanumeric token with stop-word filtering aimed at the current Daimler layout, including section titles such as `FAHRZEUGAUSSTATTUNG` and `FAHRGESTELLAUSFUEHRUNG`. A template change can break extraction. Multiple vehicles or prices are not split into separate cases.
+- Text equality is not the same as commercial equality. Payment terms, plant address, and delivery wording are not a dedicated semantic review beyond the key-field string check.
+- `cleanup_outputs.py --yes` deletes every non-kept file in the top level of the chosen directory. The docstring example path `C:\abman` is only an example; pass the directory you intend to clean.
+- This repository has no `LICENSE` file.
+
+## Deutsch
+
+### Überblick
+
+Dieses Repository enthält interne Skripte, die zwei lokale PDFs lesen: Daimler-Bestellunterlagen und die Auftragsbestätigung (AB). Sie erzeugen eine Prüfung je Code. SAP wird nicht aufgerufen. Ein Lauf ohne fehlende Codes ist keine Freigabe von Preis, Vertrag, Liefertermin oder Fahrzeugspezifikation.
+
+Eine `requirements.txt` und eine `LICENSE`-Datei fehlen. Die `.txt`-Dateien sind Prompt-Notizen, teilweise mit eingebettetem Quelltext, und keine Startpunkte.
+
+### Funktionsumfang
+
+Drei Checker haben dieselbe Aufrufform. Ohne Pfade gelten `BESTELLUNG.pdf` und `AB.pdf`. `-o` / `--output` ist standardmäßig `Daimler_AB_Check_Report`.
+
+- `daimler_ab_checker_v1.py` liest Seiten mit pdfplumber `extract_text`.
+- `daimler_ab_checker_v2.py` setzt Zeilen aus Wortkoordinaten neu zusammen und verlässt sich nicht auf die Zeilenumbrüche von `extract_text`.
+- `daimler_ab_checker_v3.py` behält die Koordinatengruppierung, beginnt auf Seite 1 bei der Fahrzeugausstattung und verwendet engere Regeln für Modell, Radstand, Leistung, Preis, Liefertermin und Auftragsnummer. J-Code- / Seriencode-Alternativen bleiben `REVIEW`. Der Modulkommentar nennt OCR-Toleranz; ein Schalter `--no-ocr` existiert nicht.
+
+Je Bestellunterlagen-Code: `OK` (in der AB vorhanden), `MISSING`, `REVIEW` (ähnliche Beschreibung, kein stilles Bestehen) oder `IGNORED` (`Ohne`). Zusätzliche AB-Codes werden gelistet und als zulässig behandelt. Als Text verglichen werden Projekt, Modell, Radstand, Leistung, Nettopreis und Liefertermin (`OK` nur, wenn beide Seiten vorhanden sind und ein normalisierter Wert den anderen enthält, sonst `REVIEW`). Die AB-Auftragsnummer ist `INFO` und kein Bestehen/Fehler-Feld.
+
+Ausgaben zum `-o`-Basisnamen:
+
+- `<base>.json`
+- `<base>_Codes.xlsx` mit den Blättern `Code Check` und `Key Fields`
+- `<base>_ZH.html`
+- `<base>_DE.html`
+
+Chinesischer Gesamttext: `不正确，存在缺失Code` bei einem `MISSING`-Code, sonst `需人工复核` bei `REVIEW` an Code oder Schlüsselfeld, sonst `Code检查通过`. Deutsch: `Nicht korrekt, Codes fehlen`, `Manuelle Prüfung erforderlich`, `Code-Prüfung bestanden`. Exit-Code `2`, wenn ein Code `MISSING` ist, sonst `0`. Ist die Excel-Datei geöffnet, bricht das Schreiben mit dem Hinweis ab, sie zu schließen oder einen anderen `-o`-Namen zu wählen.
+
+`cleanup_outputs.py` zeigt Dateien der obersten Ebene und löscht sie nur mit `--yes`. Behalten werden Python, Markdown, Abhängigkeitsdateien und Git-Metadaten. Keine Rekursion, keine Verzeichnisse.
+
+### Verzeichnisstruktur
+
+- `daimler_ab_checker_v1.py`, `daimler_ab_checker_v2.py`, `daimler_ab_checker_v3.py` — aufeinanderfolgende Checker. V3 ist die neueste Datei in diesem Baum.
+- `cleanup_outputs.py` — Vorschau oder Löschen erzeugter Dateien in einem Ordner.
+- `提示词v2.TXT`, `内嵌Python代码_中德文AB对比报告提示词.txt`, `unimogab.txt` — Prompt-Notizen, von den Checkern nicht ausgeführt.
+
+### Voraussetzungen
+
+- Python 3 mit `pdfplumber`, `pandas` und `openpyxl`. Fehlt `pdfplumber` oder `pandas`, beenden die Skripte sofort und nennen `python -m pip install pdfplumber` bzw. `python -m pip install pandas openpyxl`.
+- In diesen drei Dateien gibt es keinen Poppler- oder OCR-Schalter.
+- Eine festgeschriebene Anforderungsdatei liegt nicht im Repository.
+
+### Schnellstart
 
 ```bash
-python -m pip install pypdf
-```
-
-如需创建 `requirements.txt`，可先使用以下内容：
-
-Falls eine `requirements.txt` erstellt werden muss, kann zunächst folgender Eintrag verwendet werden:
-
-```text
-pypdf>=5,<7
-```
-
-正式使用时建议固定经过测试的精确版本，并在依赖升级后使用脱敏文件重新测试。
-
-Für den produktiven Einsatz sollten exakt getestete Paketversionen festgelegt werden. Testen Sie nach Aktualisierungen der Abhängigkeiten erneut mit anonymisierten Dateien.
-
-验证 `pypdf`： / Installation von `pypdf` prüfen:
-
-```bash
-python -c "import pypdf; print(pypdf.__version__)"
-```
-
-## 5. 可选安装：Poppler / Optionale Installation: Poppler
-
-部分 Daimler PDF 的表格布局使用 `pdftotext -layout` 提取会更准确。`pdftotext` 属于 Poppler 工具集。
-
-Bei einigen Daimler-PDFs lässt sich die Tabellenstruktur mit `pdftotext -layout` genauer extrahieren. `pdftotext` gehört zum Poppler-Werkzeugpaket.
-
-### Windows
-
-建议通过公司软件中心安装。安装后验证：
-
-Die Installation über das Softwarecenter des Unternehmens wird empfohlen. Prüfen Sie anschließend die Installation:
-
-```powershell
-pdftotext -v
-```
-
-### macOS
-
-如果公司允许使用 Homebrew： / Sofern Homebrew im Unternehmen freigegeben ist:
-
-```bash
-brew install poppler
-pdftotext -v
-```
-
-### Ubuntu 或 Debian / Ubuntu oder Debian
-
-```bash
-sudo apt install poppler-utils
-pdftotext -v
-```
-
-如果未安装 Poppler，脚本可根据自身实现回退到 `pypdf`，但复杂表格的提取质量可能下降。
-
-Ist Poppler nicht installiert, kann das Skript je nach Implementierung auf `pypdf` zurückgreifen. Bei komplexen Tabellen kann dadurch die Extraktionsqualität sinken.
-
-## 6. 可选安装：本地 OCR / Optionale Installation: lokale OCR
-
-扫描 PDF 没有可搜索文本时，可在本机安装 OCRmyPDF 和 Tesseract。
-
-Wenn gescannte PDFs keinen durchsuchbaren Text enthalten, können OCRmyPDF und Tesseract lokal installiert werden.
-
-### Ubuntu 或 Debian / Ubuntu oder Debian
-
-```bash
-sudo apt install tesseract-ocr tesseract-ocr-deu ocrmypdf
-```
-
-### macOS
-
-```bash
-brew install tesseract ocrmypdf
-```
-
-### Windows
-
-建议由 IT 通过公司批准的软件源安装：
-
-Die Installation sollte durch die IT über vom Unternehmen freigegebene Softwarequellen erfolgen:
-
-- Tesseract OCR
-- OCRmyPDF
-- Ghostscript 及相关组件 / Ghostscript und zugehörige Komponenten
-
-验证： / Installation prüfen:
-
-```bash
-tesseract --version
-ocrmypdf --version
-```
-
-不要将公司 PDF 上传到在线 OCR 或在线 PDF 转换服务。
-
-Laden Sie Unternehmens-PDFs nicht auf Online-OCR-Dienste oder Online-PDF-Konverter hoch.
-
-## 7. 运行脚本 / Skript ausführen
-
-先查看仓库中的 Python 文件： / Zeigen Sie zunächst die Python-Dateien im Repository an:
-
-### Windows PowerShell
-
-```powershell
-Get-ChildItem *.py
-```
-
-### macOS 或 Linux / macOS oder Linux
-
-```bash
-ls -1 *.py
-```
-
-查看目标脚本的帮助。以下命令中的 `SKRIPTNAME.py` 是占位符，请替换为实际脚本文件名：
-
-Rufen Sie die Hilfe des gewünschten Skripts auf. `SKRIPTNAME.py` ist in den folgenden Befehlen ein Platzhalter und muss durch den tatsächlichen Skriptdateinamen ersetzt werden:
-
-```bash
-python SKRIPTNAME.py --help
-```
-
-如果主脚本采用“Bestellunterlagen + AB + 输出文件名”的参数形式，运行方式通常如下：
-
-Wenn das Hauptskript die Parameter „Bestellunterlagen + AB + Ausgabedateiname“ verwendet, sieht der Aufruf üblicherweise wie folgt aus:
-
-```bash
-python SKRIPTNAME.py private_input/BESTELLUNG.pdf private_input/AB.pdf -o private_output/AB_Check_Report
-```
-
-Windows 示例： / Beispiel für Windows:
-
-```powershell
-python SKRIPTNAME.py private_input\BESTELLUNG.pdf private_input\AB.pdf -o private_output\AB_Check_Report
-```
-
-请以脚本的 `--help` 输出为准，不要仅根据 README 猜测参数。
-
-Maßgeblich ist die `--help`-Ausgabe des Skripts. Leiten Sie die tatsächlichen Parameter nicht allein aus dieser README ab.
-
-## 8. 运行前语法检查 / Syntaxprüfung vor der Ausführung
-
-从网页或聊天工具复制 Python 代码时，运算符可能被转义为 HTML 实体，例如 `&lt;`、`&gt;` 或 `-&gt;`。保存后应先执行：
-
-Beim Kopieren von Python-Code aus Webseiten oder Chat-Anwendungen können Operatoren als HTML-Entitäten wie `&lt;`, `&gt;` oder `-&gt;` übernommen werden. Führen Sie nach dem Speichern zunächst folgende Prüfung aus:
-
-```bash
-python -m py_compile SKRIPTNAME.py
-```
-
-命令没有输出通常表示语法检查通过。
-
-Wenn der Befehl keine Ausgabe erzeugt, wurde die Syntaxprüfung in der Regel erfolgreich abgeschlossen.
-
-例如，Python 文件中必须是： / Beispiel für die korrekte Schreibweise in einer Python-Datei:
-
-```python
-if visible >= 200:
-    return pages
-```
-
-不能是： / Nicht korrekt ist:
-
-```text
-if visible &gt;= 200:
-```
-
-## 9. 结果状态说明 / Erläuterung der Ergebnisstatus
-
-项目脚本可能使用以下状态： / Die Projektskripte können folgende Status verwenden:
-
-- **OK**：自动检查结果一致。 / Die automatisch geprüften Angaben stimmen überein.
-- **ERROR**：发现明确差异或缺失内容。 / Eindeutige Abweichungen oder fehlende Inhalte wurden festgestellt.
-- **WARNING**：未能可靠提取，或只能宽松比较。 / Angaben konnten nicht zuverlässig extrahiert oder nur anhand weniger strenger Kriterien verglichen werden.
-- **REVIEW**：必须人工核验。 / Eine manuelle Prüfung ist erforderlich.
-
-建议对所有 ERROR、WARNING 和 REVIEW 项逐项打开原始文件进行确认。
-
-Prüfen Sie alle mit ERROR, WARNING oder REVIEW gekennzeichneten Punkte einzeln anhand der Originaldateien.
-
-## 10. 人工复核清单 / Checkliste für die manuelle Nachprüfung
-
-即使程序没有报告明确错误，也应检查：
-
-Auch wenn das Programm keine eindeutigen Fehler meldet, sind folgende Punkte zu prüfen:
-
-- SAP 中最终订单价格是否与 AB 一致。 / Stimmt der endgültige Bestellpreis in SAP mit der AB überein?
-- Angebotsnummer、Bestellnummer 和 Kundenbestellung 是否对应正确版本。 / Gehören Angebotsnummer, Bestellnummer und Kundenbestellung zur richtigen Version?
-- 车辆型号、轴距、发动机功率和重量是否正确。 / Sind Fahrzeugtyp, Radstand, Motorleistung und Gewichtsangaben korrekt?
-- 每个必须 Code 是否存在，Code 描述是否匹配。 / Sind alle erforderlichen Ausstattungscodes vorhanden und stimmen die Beschreibungen überein?
-- AB 中额外 Code 是否会影响价格、交期或车辆配置。 / Beeinflussen zusätzliche Codes in der AB den Preis, den Liefertermin oder die Fahrzeugkonfiguration?
-- 付款条件是否新增预付款、vor Zulassung 或其他限制。 / Enthalten die Zahlungsbedingungen zusätzliche Vorgaben wie Vorauszahlung, Zahlung „vor Zulassung“ oder andere Einschränkungen?
-- 公司名称、街道、邮编、城市和 Tor 信息是否正确。 / Sind Firmenname, Straße, Postleitzahl, Ort und Torangaben korrekt?
-- 交期中的月份、周次、年份和“预计/不具约束力”等语义是否一致。 / Stimmen Monat, Kalenderwoche, Jahr und die Bedeutung von Zusätzen wie „voraussichtlich“ oder „unverbindlich“ in den Lieferterminangaben überein?
-- OCR 是否混淆 O/0、I/1、B/8 等字符。 / Hat die OCR Zeichen wie O/0, I/1 oder B/8 verwechselt?
-- 包含多辆车、多版本或多个价格时，脚本是否提取了正确项目。 / Hat das Skript bei mehreren Fahrzeugen, Versionen oder Preisen die richtigen Angaben extrahiert?
-
-## 11. 隐私保护要求 / Anforderungen an Vertraulichkeit und Datenschutz
-
-### 输入文件 / Eingabedateien
-
-以下内容不得提交到公开或未经批准的代码仓库：
-
-Folgende Inhalte dürfen nicht in öffentliche oder nicht freigegebene Code-Repositories aufgenommen werden:
-
-- Daimler Bestellunterlagen 和 AB PDF。 / Daimler-Bestellunterlagen und AB-PDFs.
-- Excel 订单、价格表和 SAP 导出文件。 / Excel-Bestellungen, Preislisten und SAP-Exportdateien.
-- 供应商报价和合同附件。 / Lieferantenangebote und Vertragsanlagen.
-- 包含真实订单号、价格或地址的测试文件。 / Testdateien mit echten Bestellnummern, Preisen oder Adressen.
-- PDF 页面截图和终端输出截图。 / Screenshots von PDF-Seiten und Terminal-Ausgaben.
-
-### 输出文件 / Ausgabedateien
-
-JSON、CSV、HTML、TXT 和日志可能包含：
-
-JSON-, CSV-, HTML- und TXT-Dateien sowie Protokolle können folgende Angaben enthalten:
-
-- 文件名和订单编号。 / Dateinamen und Bestellnummern.
-- 车辆配置与 Code。 / Fahrzeugkonfigurationen und Ausstattungscodes.
-- 采购价格和付款条件。 / Einkaufspreise und Zahlungsbedingungen.
-- 客户、供应商和联系人信息。 / Kunden-, Lieferanten- und Kontaktdaten.
-- 完整送货地址。 / Vollständige Lieferadressen.
-
-输出报告应按照与原始订单相同的保护等级保存。分享前需要脱敏，并遵守公司信息保留和删除政策。
-
-Ausgabeberichte sind mit demselben Schutzniveau wie die ursprünglichen Bestelldokumente zu speichern. Vor einer Weitergabe müssen sie anonymisiert werden. Die unternehmensinternen Aufbewahrungs- und Löschvorgaben sind einzuhalten.
-
-### 安全测试数据 / Sichere Testdaten
-
-开发时请使用人工构造或彻底脱敏的数据，例如：
-
-Verwenden Sie für die Entwicklung synthetische oder vollständig anonymisierte Daten, beispielsweise:
-
-```text
-订单号 / Bestellnummer: TEST-001
-报价号 / Angebotsnummer: ANGEBOT-TEST
-公司名 / Firmenname: Musterfirma GmbH
-联系人 / Kontaktperson: Max Mustermann
-金额 / Betrag: 非真实测试金额 / Fiktiver Testbetrag
-地址 / Adresse: 虚构测试地址 / Fiktive Testadresse
-```
-
-仅遮挡 PDF 的可见区域可能无法真正删除文本层、批注、附件或元数据。分享测试文件前，应使用公司批准的脱敏工具，并重新提取文字确认原信息已删除。
-
-Das bloße Abdecken sichtbarer PDF-Bereiche entfernt möglicherweise weder die Textebene noch Kommentare, Anhänge oder Metadaten. Verwenden Sie vor der Weitergabe von Testdateien ein vom Unternehmen freigegebenes Anonymisierungswerkzeug und extrahieren Sie den Text erneut, um zu prüfen, ob die ursprünglichen Informationen tatsächlich entfernt wurden.
-
-## 12. Git 安全检查 / Sicherheitsprüfung in Git
-
-提交前执行： / Vor einem Commit ausführen:
-
-```bash
-git status
-```
-
-查看准备提交的文件： / Für den Commit vorgemerkte Dateien anzeigen:
-
-```bash
-git diff --cached --name-only
-```
-
-如果敏感文件已加入暂存区但尚未提交：
-
-Falls eine sensible Datei bereits im Staging-Bereich liegt, aber noch nicht committet wurde:
-
-```bash
-git restore --staged path/to/sensitive-file.pdf
-```
-
-如果敏感文件已经被 Git 跟踪，但需要保留本地副本：
-
-Falls eine sensible Datei bereits von Git verfolgt wird, die lokale Kopie jedoch erhalten bleiben soll:
-
-```bash
-git rm --cached path/to/sensitive-file.pdf
-```
-
-`.gitignore` 不能清除已经存在于 Git 历史中的文件。如果敏感文件已推送到远程仓库，应立即停止分享，联系公司 IT、信息安全或数据保护负责人，并按公司流程清理历史记录和远程副本。
-
-Die `.gitignore` entfernt keine Dateien aus der bereits bestehenden Git-Historie. Wurden sensible Dateien bereits in ein Remote-Repository übertragen, stellen Sie die Weitergabe unverzüglich ein. Kontaktieren Sie die IT, die Informationssicherheit oder die zuständige Datenschutzstelle und bereinigen Sie die Historie sowie entfernte Kopien gemäß den Unternehmensprozessen.
-
-## 13. 常见问题 / Häufige Probleme
-
-### 缺少 pypdf / pypdf fehlt
-
-```bash
-python -m pip install pypdf
-```
-
-请确认虚拟环境已经激活，并使用当前 Python 对应的 `python -m pip`。
-
-Stellen Sie sicher, dass die virtuelle Umgebung aktiviert ist, und verwenden Sie `python -m pip` der aktuell verwendeten Python-Installation.
-
-### PDF 几乎没有可提取文本 / Aus der PDF lässt sich kaum Text extrahieren
-
-该 PDF 可能是扫描件。请使用本机 OCR，或通过公司批准的软件转换为可搜索 PDF。不要使用在线 OCR 服务。
-
-Möglicherweise handelt es sich um eine gescannte PDF. Verwenden Sie lokale OCR oder eine vom Unternehmen freigegebene Software, um eine durchsuchbare PDF zu erstellen. Nutzen Sie keine Online-OCR-Dienste.
-
-### 金额、技术参数或 Code 提取错误 / Fehler bei der Extraktion von Beträgen, technischen Daten oder Codes
-
-常见原因： / Häufige Ursachen:
-
-- PDF 表格布局或嵌入字体特殊。 / Besonderheiten im PDF-Tabellenlayout oder bei eingebetteten Schriftarten.
-- OCR 识别错误。 / OCR-Erkennungsfehler.
-- 一个文件包含多个金额或车型。 / Mehrere Beträge oder Fahrzeugtypen in einer Datei.
-- Daimler 文档模板发生变化。 / Änderungen an Daimler-Dokumentvorlagen.
-- 字段名称与脚本中的正则表达式不匹配。 / Feldbezeichnungen passen nicht zu den regulären Ausdrücken im Skript.
-
-应对照 PDF 原文人工确认，不要仅凭自动结果联系供应商或修改 SAP 订单。
-
-Prüfen Sie die Angaben manuell anhand der Original-PDF. Kontaktieren Sie Lieferanten oder ändern Sie SAP-Bestellungen nicht allein auf Grundlage der automatischen Ergebnisse.
-
-### HTML 或 CSV 报告不能公开分享 / HTML- oder CSV-Berichte dürfen nicht öffentlich geteilt werden
-
-报告可能包含与原始 PDF 相同的敏感信息。即使没有附上 PDF，报告本身也必须按公司机密文件处理。
-
-Berichte können dieselben sensiblen Informationen wie die ursprüngliche PDF enthalten. Auch ohne beigefügte PDF ist der Bericht selbst als vertrauliches Unternehmensdokument zu behandeln.
-
-## 14. 已知限制 / Bekannte Einschränkungen
-
-- 工具不能直接核对 SAP 中的数据，除非项目另有经过批准的接口。 / Das Werkzeug kann SAP-Daten nicht direkt abgleichen, sofern das Projekt nicht über eine gesondert freigegebene Schnittstelle verfügt.
-- 自动提取依赖 Daimler 文档格式，模板变化后可能失效。 / Die automatische Extraktion hängt vom Daimler-Dokumentformat ab und kann nach Vorlagenänderungen fehlschlagen.
-- OCR 可能错误识别 Code、金额、地址和日期。 / OCR kann Codes, Beträge, Adressen und Datumsangaben falsch erkennen.
-- 文本相同不一定代表业务含义相同，文本不同也不一定代表业务冲突。 / Identische Texte bedeuten nicht zwangsläufig dieselbe geschäftliche Bedeutung. Unterschiedliche Texte stellen umgekehrt nicht zwangsläufig einen geschäftlichen Widerspruch dar.
-- 多订单、多车辆和多版本文件可能需要人工拆分后检查。 / Dateien mit mehreren Bestellungen, Fahrzeugen oder Versionen müssen gegebenenfalls vor der Prüfung manuell aufgeteilt werden.
-- 自动结果仅用于辅助，不构成合同、价格、交期或技术配置的最终确认。 / Automatische Ergebnisse dienen ausschließlich der Unterstützung und stellen keine abschließende Bestätigung von Verträgen, Preisen, Lieferterminen oder technischen Konfigurationen dar.
-
-## 15. 快速开始 / Schnellstart
-
-### Windows PowerShell
-
-```powershell
-git clone https://github.com/giengenbw/abdaimler.git
-cd abdaimler
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-Get-ChildItem *.py
-python SKRIPTNAME.py --help
-```
-
-如果仓库没有 `requirements.txt`，用以下命令替代对应的依赖安装步骤：
-
-Falls das Repository keine `requirements.txt` enthält, ersetzen Sie den entsprechenden Installationsschritt durch:
-
-```powershell
-python -m pip install pypdf
-```
-
-### macOS 或 Linux / macOS oder Linux
-
-```bash
-git clone https://github.com/giengenbw/abdaimler.git
-cd abdaimler
-python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-ls -1 *.py
-python SKRIPTNAME.py --help
+python -m pip install pdfplumber pandas openpyxl
+python daimler_ab_checker_v3.py private_input/BESTELLUNG.pdf private_input/AB.pdf -o private_output/Daimler_AB_Check_Report
 ```
 
-如果仓库没有 `requirements.txt`，用以下命令替代对应的依赖安装步骤：
-
-Falls das Repository keine `requirements.txt` enthält, ersetzen Sie den entsprechenden Installationsschritt durch:
+Unter Windows PowerShell mit `.\.venv\Scripts\Activate.ps1` aktivieren und Pfade mit umgekehrten Schrägstrichen angeben. Ohne Argumente sucht das Skript `BESTELLUNG.pdf` und `AB.pdf` im aktuellen Verzeichnis.
 
 ```bash
-python -m pip install pypdf
+python cleanup_outputs.py
+python cleanup_outputs.py --yes
 ```
 
-`SKRIPTNAME.py` 为占位符，须替换为实际脚本文件名。
+### Hinweise
 
-`SKRIPTNAME.py` ist ein Platzhalter und muss durch den tatsächlichen Skriptdateinamen ersetzt werden.
+- Nur auf freigegebener Firmenhardware ausführen. PDFs sowie JSON-, Excel- und HTML-Ausgaben können Bestellnummern, Codes, Preise und Adressen enthalten. Nicht committen und nicht an öffentliche Speicher, Online-OCR oder nicht freigegebene Dienste senden.
+- Die Code-Erkennung sucht kurze alphanumerische Token mit Stoppwortfilter für das aktuelle Daimler-Layout, einschließlich Abschnitten wie `FAHRZEUGAUSSTATTUNG` und `FAHRGESTELLAUSFUEHRUNG`. Eine Vorlagenänderung kann die Extraktion brechen. Mehrere Fahrzeuge oder Preise werden nicht in getrennte Fälle aufgeteilt.
+- Gleicher Text ist nicht dasselbe wie gleiche kaufmännische Bedeutung. Zahlungsbedingungen, Werkadresse und Lieferformulierung haben über den Zeichenvergleich der Schlüsselfelder hinaus keine eigene semantische Prüfung.
+- `cleanup_outputs.py --yes` löscht jede nicht behaltene Datei in der obersten Ebene des angegebenen Verzeichnisses. Der Beispielpfad `C:\abman` im Docstring ist nur ein Beispiel.
+- Eine `LICENSE`-Datei ist nicht vorhanden.
 
-## 责任说明 / Verantwortungshinweis
+## 中文
 
-本项目是内部辅助工具。自动检查中的“通过”仅表示脚本在可提取文本和当前规则范围内未发现差异，不代表订单、合同、价格、交期或车辆技术配置已经获得最终确认。最终放单、SAP 操作和供应商澄清必须由具有相应权限的人员按照公司流程完成。
+### 概述
 
-Dieses Projekt ist ein internes Hilfsmittel. Ein positives automatisches Prüfergebnis bedeutet lediglich, dass das Skript innerhalb des extrahierbaren Textes und der aktuellen Prüfregeln keine Abweichungen festgestellt hat. Es stellt keine abschließende Bestätigung der Bestellung, des Vertrags, des Preises, des Liefertermins oder der technischen Fahrzeugkonfiguration dar. Die endgültige Bestellfreigabe, SAP-Bearbeitung und Klärung mit Lieferanten müssen durch entsprechend berechtigte Personen gemäß den Unternehmensprozessen erfolgen.
+本仓库是内部脚本，读取两份本地 PDF：Daimler 订购资料（Bestellunterlagen）与供应商订单确认书（Auftragsbestätigung，AB），并按配置码逐条复核。脚本不调用 SAP。没有缺失码不等于价格、合同、交期或车辆规格已获批准。
+
+没有 `requirements.txt`，也没有 `LICENSE` 文件。`.txt` 文件是提示词笔记，部分内嵌源码，不是程序入口。
+
+### 功能
+
+三个检查器的命令形式相同。省略路径时默认 `BESTELLUNG.pdf` 与 `AB.pdf`。`-o` / `--output` 默认为 `Daimler_AB_Check_Report`。
+
+- `daimler_ab_checker_v1.py` 用 pdfplumber 的 `extract_text` 读页。
+- `daimler_ab_checker_v2.py` 按单词坐标重新组行，不依赖 `extract_text` 的换行。
+- `daimler_ab_checker_v3.py` 保留坐标组行，第一页从车辆装备段落开始提码，并对车型、轴距、功率、价格、交期和订单号使用更紧的规则。J-Code / Seriencode 替代仍为 `REVIEW`，不会静默通过。模块说明写了 OCR 容错；没有 `--no-ocr` 参数。
+
+订购资料中的每个码：AB 中存在为 `OK`，缺失为 `MISSING`，描述相似但不能静默通过为 `REVIEW`，`Ohne` 为 `IGNORED`。AB 多出的码会列出并视为允许。按文本比较的关键字段为项目号、车型、轴距、功率、净价和交期（两侧都有值且规范化后一方包含另一方才为 `OK`，否则 `REVIEW`）。AB 订单号为 `INFO`，不作为通过或失败项。
+
+相对 `-o` 基础名的输出：
+
+- `<base>.json`
+- `<base>_Codes.xlsx`，工作表 `Code Check` 与 `Key Fields`
+- `<base>_ZH.html`
+- `<base>_DE.html`
+
+任一码为 `MISSING` 时中文结论为 `不正确，存在缺失Code`；否则若码或关键字段为 `REVIEW` 则为 `需人工复核`；否则为 `Code检查通过`。德文为 `Nicht korrekt, Codes fehlen`、`Manuelle Prüfung erforderlich`、`Code-Prüfung bestanden`。有缺失码时退出码为 `2`，否则为 `0`。Excel 正被打开时，写入会报错，提示关闭文件或换一个 `-o` 名称。
+
+`cleanup_outputs.py` 预览目录顶层文件，只有加上 `--yes` 才删除。保留 Python、Markdown、依赖清单和 Git 元数据。不递归，不删除目录。
+
+### 目录结构
+
+- `daimler_ab_checker_v1.py`、`daimler_ab_checker_v2.py`、`daimler_ab_checker_v3.py` — 相继版本。本目录中 V3 最新。
+- `cleanup_outputs.py` — 预览或删除一个文件夹中的生成文件。
+- `提示词v2.TXT`、`内嵌Python代码_中德文AB对比报告提示词.txt`、`unimogab.txt` — 提示词笔记，检查器不会执行。
+
+### 运行环境
+
+- Python 3，以及 `pdfplumber`、`pandas`、`openpyxl`。无法导入 `pdfplumber` 或 `pandas` 时脚本立即退出，并提示 `python -m pip install pdfplumber` 或 `python -m pip install pandas openpyxl`。
+- 这三个文件没有 Poppler 或 OCR 命令行开关。
+- 仓库没有锁定依赖的文件。
+
+### 快速开始
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install pdfplumber pandas openpyxl
+python daimler_ab_checker_v3.py private_input/BESTELLUNG.pdf private_input/AB.pdf -o private_output/Daimler_AB_Check_Report
+```
+
+Windows PowerShell 用 `.\.venv\Scripts\Activate.ps1` 激活，路径使用反斜杠。不带参数时，脚本在当前目录查找 `BESTELLUNG.pdf` 和 `AB.pdf`。
+
+```bash
+python cleanup_outputs.py
+python cleanup_outputs.py --yes
+```
+
+### 说明
+
+- 只在公司批准的设备上运行。PDF 以及 JSON、Excel、HTML 输出可能含订单号、配置码、价格和地址。不要提交，也不要发到公共存储、在线 OCR 或未批准的服务。
+- 码识别针对当前 Daimler 版式，提取短字母数字记号并过滤停用词，章节名包括 `FAHRZEUGAUSSTATTUNG` 与 `FAHRGESTELLAUSFUEHRUNG`。模板变化可能导致提取失败。多车辆或多价格不会拆成独立案例。
+- 文本相同不等于商务含义相同。付款条件、工厂地址和交期措辞，除关键字段的字符串比较外，没有单独的语义复核。
+- `cleanup_outputs.py --yes` 会删除指定目录顶层所有未保留文件。文档字符串中的 `C:\abman` 只是示例路径。
+- 本仓库没有 `LICENSE` 文件。
